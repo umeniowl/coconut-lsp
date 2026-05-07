@@ -1,3 +1,6 @@
+import subprocess
+import re
+
 from pygls.lsp.server import LanguageServer
 from lsprotocol.types import (
     ShowMessageParams, 
@@ -6,8 +9,18 @@ from lsprotocol.types import (
     DiagnosticSeverity,
     Range,
     Position,
-    PublishDiagnosticsParams  # <-- New import!
+    PublishDiagnosticsParams,
+    HoverParams,       
+    Hover,             
+    MarkupContent,     
+    MarkupKind,
+    CompletionParams,
+    CompletionList,
+    CompletionItem,
+    CompletionItemKind,
+    CompletionOptions
 )
+import jedi            
 
 server = LanguageServer("coconut-lsp", "v0.1")
 
@@ -23,32 +36,121 @@ def did_open(ls, params):
 def did_change(ls, params):
     text_doc_uri = params.text_document.uri
     document = ls.workspace.get_text_document(text_doc_uri)
-    lines = document.lines
     
     diagnostics = []
     
-    for line_num, line_text in enumerate(lines):
-        if "TODO" in line_text:
-            start_char = line_text.find("TODO")
-            end_char = start_char + 4
+    # 1. Run the current in-memory text through the Coconut compiler silently
+    # We use -c to pass the raw string, and -q to suppress standard success output
+    result = subprocess.run(
+        ["coconut", "-c", document.source, "-q"], 
+        capture_output=True, 
+        text=True
+    )
+    
+    # 2. If the return code isn't 0, the compiler crashed due to bad syntax!
+    if result.returncode != 0:
+        error_output = result.stderr
+        
+        # 3. Use Regex to find what line the compiler crashed on 
+        # Coconut usually outputs errors like: "CoconutParseError: parsing failed (line 4)"
+        match = re.search(r'\(line (\d+)\)', error_output)
+        
+        if match:
+            # Coconut lines are 1-indexed, but the LSP protocol is 0-indexed!
+            error_line = int(match.group(1)) - 1
             
+            # Grab the last actual line of the error message for the popup
+            error_message = [line for line in error_output.split('\n') if line.strip()][-1]
+            
+            # 4. Draw the red squiggly line!
             diag = Diagnostic(
                 range=Range(
-                    start=Position(line=line_num, character=start_char),
-                    end=Position(line=line_num, character=end_char)
+                    start=Position(line=error_line, character=0),
+                    # Highlight the first 50 characters of the broken line
+                    end=Position(line=error_line, character=50) 
                 ),
-                message="🥥 Remember to finish this TODO!",
-                severity=DiagnosticSeverity.Warning
+                message=f"🥥 {error_message}",
+                severity=DiagnosticSeverity.Error
             )
             diagnostics.append(diag)
             
-    # <-- NEW WAY TO PUBLISH DIAGNOSTICS -->
+    # 5. Send the diagnostic to VS Code (if it's empty, it clears the old errors!)
     ls.text_document_publish_diagnostics(
-        PublishDiagnosticsParams(
-            uri=text_doc_uri,
-            diagnostics=diagnostics
-        )
+        PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics)
     )
+
+# <-- HOVER FEATURE -->
+@server.feature("textDocument/hover")
+def hover(ls, params: HoverParams):
+    document = ls.workspace.get_text_document(params.text_document.uri)
+    
+    try:
+        # Pass the entire document text to Jedi
+        script = jedi.Script(document.source, path=document.path)
+        
+        # Jedi lines are 1-indexed, but LSP lines are 0-indexed, so we add 1
+        line = params.position.line + 1
+        column = params.position.character
+        
+        # Ask Jedi what is currently under the cursor
+        hovered_objects = script.infer(line, column)
+        
+        if hovered_objects:
+            # Grab the first result's docstring
+            docstring = hovered_objects[0].docstring()
+            name = hovered_objects[0].name
+            
+            if docstring:
+                # Format it beautifully in Markdown
+                markdown_text = f"```python\n{name}\n```\n---\n{docstring}"
+                return Hover(
+                    contents=MarkupContent(
+                        kind=MarkupKind.Markdown,
+                        value=markdown_text
+                    )
+                )
+    except Exception as e:
+        # If Jedi fails (maybe because of Coconut syntax), we just ignore it for now
+        pass
+        
+    return None
+
+# <-- AUTOCOMPLETION FEATURE -->
+@server.feature("textDocument/completion", CompletionOptions(trigger_characters=["."]))
+def completions(ls, params: CompletionParams):
+    document = ls.workspace.get_text_document(params.text_document.uri)
+    
+    try:
+        script = jedi.Script(document.source, path=document.path)
+        line = params.position.line + 1
+        column = params.position.character
+        
+        # Ask Jedi for suggestions at this exact cursor position
+        jedi_completions = script.complete(line, column)
+        
+        items = []
+        for c in jedi_completions:
+            # Map Jedi types to VS Code icons (Functions get purple cubes, Variables get blue boxes, etc.)
+            kind = CompletionItemKind.Function
+            if c.type == 'class':
+                kind = CompletionItemKind.Class
+            elif c.type == 'module':
+                kind = CompletionItemKind.Module
+            elif c.type == 'keyword':
+                kind = CompletionItemKind.Keyword
+            elif c.type == 'instance' or c.type == 'statement':
+                kind = CompletionItemKind.Variable
+                
+            items.append(CompletionItem(
+                label=c.name,
+                kind=kind,
+                detail=c.description
+            ))
+            
+        return CompletionList(is_incomplete=False, items=items)
+        
+    except Exception as e:
+        return None
 
 if __name__ == "__main__":
     server.start_io()

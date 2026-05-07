@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-# __coconut_hash__ = 0x21a2966e
+# __coconut_hash__ = 0x49aae980
 
 # Compiled with Coconut version 3.2.0
 
@@ -3020,41 +3020,116 @@ TYPE_CHECKING, _coconut_Expected, _coconut_MatchError, _coconut_cartesian_produc
 # Compiled Coconut: -----------------------------------------------------------
 
 from pygls.lsp.server import LanguageServer  #1 (line in Coconut source)
-from lsprotocol.types import ShowMessageParams  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import MessageType  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import Diagnostic  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import DiagnosticSeverity  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import Range  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import Position  # <-- New import!  #2 (line in Coconut source)
-from lsprotocol.types import PublishDiagnosticsParams  # <-- New import!  #2 (line in Coconut source)
+from lsprotocol.types import ShowMessageParams  #2 (line in Coconut source)
+from lsprotocol.types import MessageType  #2 (line in Coconut source)
+from lsprotocol.types import Diagnostic  #2 (line in Coconut source)
+from lsprotocol.types import DiagnosticSeverity  #2 (line in Coconut source)
+from lsprotocol.types import Range  #2 (line in Coconut source)
+from lsprotocol.types import Position  #2 (line in Coconut source)
+from lsprotocol.types import PublishDiagnosticsParams  #2 (line in Coconut source)
+from lsprotocol.types import HoverParams  #2 (line in Coconut source)
+from lsprotocol.types import Hover  #2 (line in Coconut source)
+from lsprotocol.types import MarkupContent  #2 (line in Coconut source)
+from lsprotocol.types import MarkupKind  #2 (line in Coconut source)
+from lsprotocol.types import CompletionParams  #2 (line in Coconut source)
+from lsprotocol.types import CompletionList  #2 (line in Coconut source)
+from lsprotocol.types import CompletionItem  #2 (line in Coconut source)
+from lsprotocol.types import CompletionItemKind  #2 (line in Coconut source)
+from lsprotocol.types import CompletionOptions  #2 (line in Coconut source)
+import jedi  #20 (line in Coconut source)
 
-server = LanguageServer("coconut-lsp", "v0.1")  #12 (line in Coconut source)
+server = LanguageServer("coconut-lsp", "v0.1")  #22 (line in Coconut source)
 
-@server.feature("textDocument/didOpen")  #14 (line in Coconut source)
-def did_open(ls, params):  #15 (line in Coconut source)
-    msg = ShowMessageParams(message="🥥 Coconut LSP is active!", type=MessageType.Info)  #16 (line in Coconut source)
-    ls.window_show_message(msg)  #20 (line in Coconut source)
-
-
-@server.feature("textDocument/didChange")  #22 (line in Coconut source)
-def did_change(ls, params):  #23 (line in Coconut source)
-    text_doc_uri = params.text_document.uri  #24 (line in Coconut source)
-    document = ls.workspace.get_text_document(text_doc_uri)  #25 (line in Coconut source)
-    lines = document.lines  #26 (line in Coconut source)
-
-    diagnostics = []  #28 (line in Coconut source)
-
-    for line_num, line_text in enumerate(lines):  #30 (line in Coconut source)
-        if "TODO" in line_text:  #31 (line in Coconut source)
-            start_char = line_text.find("TODO")  #32 (line in Coconut source)
-            end_char = start_char + 4  #33 (line in Coconut source)
-
-            diag = Diagnostic(range=Range(start=Position(line=line_num, character=start_char), end=Position(line=line_num, character=end_char)), message="🥥 Remember to finish this TODO!", severity=DiagnosticSeverity.Warning)  #35 (line in Coconut source)
-            diagnostics.append(diag)  #43 (line in Coconut source)
-
-# <-- NEW WAY TO PUBLISH DIAGNOSTICS -->
-    ls.text_document_publish_diagnostics(PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics))  #46 (line in Coconut source)
+@server.feature("textDocument/didOpen")  #24 (line in Coconut source)
+def did_open(ls, params):  #25 (line in Coconut source)
+    msg = ShowMessageParams(message="🥥 Coconut LSP is active!", type=MessageType.Info)  #26 (line in Coconut source)
+    ls.window_show_message(msg)  #30 (line in Coconut source)
 
 
-if __name__ == "__main__":  #53 (line in Coconut source)
-    server.start_io()  #54 (line in Coconut source)
+@server.feature("textDocument/didChange")  #32 (line in Coconut source)
+def did_change(ls, params):  #33 (line in Coconut source)
+    text_doc_uri = params.text_document.uri  #34 (line in Coconut source)
+    document = ls.workspace.get_text_document(text_doc_uri)  #35 (line in Coconut source)
+    lines = document.lines  #36 (line in Coconut source)
+    diagnostics = []  #37 (line in Coconut source)
+
+    for line_num, line_text in enumerate(lines):  #39 (line in Coconut source)
+        if "TODO" in line_text:  #40 (line in Coconut source)
+            start_char = line_text.find("TODO")  #41 (line in Coconut source)
+            end_char = start_char + 4  #42 (line in Coconut source)
+            diag = Diagnostic(range=Range(start=Position(line=line_num, character=start_char), end=Position(line=line_num, character=end_char)), message="🥥 Remember to finish this TODO!", severity=DiagnosticSeverity.Warning)  #43 (line in Coconut source)
+            diagnostics.append(diag)  #51 (line in Coconut source)
+
+    ls.text_document_publish_diagnostics(PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics))  #53 (line in Coconut source)
+
+# <-- HOVER FEATURE -->
+
+@server.feature("textDocument/hover")  #58 (line in Coconut source)
+def hover(ls, params  # type: HoverParams  #59 (line in Coconut source)
+    ):  #59 (line in Coconut source)
+    document = ls.workspace.get_text_document(params.text_document.uri)  #60 (line in Coconut source)
+
+    try:  #62 (line in Coconut source)
+# Pass the entire document text to Jedi
+        script = jedi.Script(document.source, path=document.path)  #64 (line in Coconut source)
+
+# Jedi lines are 1-indexed, but LSP lines are 0-indexed, so we add 1
+        line = params.position.line + 1  #67 (line in Coconut source)
+        column = params.position.character  #68 (line in Coconut source)
+
+# Ask Jedi what is currently under the cursor
+        hovered_objects = script.infer(line, column)  #71 (line in Coconut source)
+
+        if hovered_objects:  #73 (line in Coconut source)
+# Grab the first result's docstring
+            docstring = hovered_objects[0].docstring()  #75 (line in Coconut source)
+            name = hovered_objects[0].name  #76 (line in Coconut source)
+
+            if docstring:  #78 (line in Coconut source)
+# Format it beautifully in Markdown
+                markdown_text = "```python\n{_coconut_format_0}\n```\n---\n{_coconut_format_1}".format(_coconut_format_0=(name), _coconut_format_1=(docstring))  #80 (line in Coconut source)
+                return Hover(contents=MarkupContent(kind=MarkupKind.Markdown, value=markdown_text))  #81 (line in Coconut source)
+    except Exception as e:  #87 (line in Coconut source)
+# If Jedi fails (maybe because of Coconut syntax), we just ignore it for now
+        pass  #89 (line in Coconut source)
+
+    return None  #91 (line in Coconut source)
+
+# <-- AUTOCOMPLETION FEATURE -->
+
+@server.feature("textDocument/completion", CompletionOptions(trigger_characters=[".",]))  #94 (line in Coconut source)
+def completions(ls, params  # type: CompletionParams  #95 (line in Coconut source)
+    ):  #95 (line in Coconut source)
+    document = ls.workspace.get_text_document(params.text_document.uri)  #96 (line in Coconut source)
+
+    try:  #98 (line in Coconut source)
+        script = jedi.Script(document.source, path=document.path)  #99 (line in Coconut source)
+        line = params.position.line + 1  #100 (line in Coconut source)
+        column = params.position.character  #101 (line in Coconut source)
+
+# Ask Jedi for suggestions at this exact cursor position
+        jedi_completions = script.complete(line, column)  #104 (line in Coconut source)
+
+        items = []  #106 (line in Coconut source)
+        for c in jedi_completions:  #107 (line in Coconut source)
+# Map Jedi types to VS Code icons (Functions get purple cubes, Variables get blue boxes, etc.)
+            kind = CompletionItemKind.Function  #109 (line in Coconut source)
+            if c.type == 'class':  #110 (line in Coconut source)
+                kind = CompletionItemKind.Class  #111 (line in Coconut source)
+            elif c.type == 'module':  #112 (line in Coconut source)
+                kind = CompletionItemKind.Module  #113 (line in Coconut source)
+            elif c.type == 'keyword':  #114 (line in Coconut source)
+                kind = CompletionItemKind.Keyword  #115 (line in Coconut source)
+            elif c.type == 'instance' or c.type == 'statement':  #116 (line in Coconut source)
+                kind = CompletionItemKind.Variable  #117 (line in Coconut source)
+
+            items.append(CompletionItem(label=c.name, kind=kind, detail=c.description))  #119 (line in Coconut source)
+
+        return CompletionList(is_incomplete=False, items=items)  #125 (line in Coconut source)
+
+    except Exception as e:  #127 (line in Coconut source)
+        return None  #128 (line in Coconut source)
+
+
+if __name__ == "__main__":  #130 (line in Coconut source)
+    server.start_io()  #131 (line in Coconut source)
