@@ -1,5 +1,6 @@
 import subprocess
 import re
+import threading
 
 from pygls.lsp.server import LanguageServer
 from lsprotocol.types import (
@@ -24,60 +25,69 @@ import jedi
 
 server = LanguageServer("coconut-lsp", "v0.1")
 
+# Global timer
+debounce_timer = None   
+
 @server.feature("textDocument/didOpen")
 def did_open(ls, params):
-    msg = ShowMessageParams(
-        message="🥥 Coconut LSP is active!",
-        type=MessageType.Info
-    )
+    msg = ShowMessageParams(message="🥥 Coconut LSP is active!", type=MessageType.Info)
     ls.window_show_message(msg)
 
-@server.feature("textDocument/didChange")
-def did_change(ls, params):
-    text_doc_uri = params.text_document.uri
-    document = ls.workspace.get_text_document(text_doc_uri)
-    
+# <-- BULLETPROOF DEBOUNCED SYNTAX CHECKER -->
+def check_syntax(ls, text_doc_uri, source_code):
     diagnostics = []
     
-    # 1. Run the current in-memory text through the Coconut compiler silently
-    # We use -c to pass the raw string, and -q to suppress standard success output
     result = subprocess.run(
-        ["coconut", "-c", document.source, "-q"], 
+        ["coconut", "-c", source_code, "-q"], 
         capture_output=True, 
-        text=True
+        text=True,
+        stdin=subprocess.DEVNULL
     )
     
-    # 2. If the return code isn't 0, the compiler crashed due to bad syntax!
     if result.returncode != 0:
-        error_output = result.stderr
+        error_output = result.stderr + "\n" + result.stdout
+        regex_match = re.search(r'line\s+(\d+)', error_output, re.IGNORECASE)
         
-        # 3. Use Regex to find what line the compiler crashed on 
-        # Coconut usually outputs errors like: "CoconutParseError: parsing failed (line 4)"
-        match = re.search(r'\(line (\d+)\)', error_output)
+        error_line = (int(regex_match.group(1)) - 1) if regex_match else 0
         
-        if match:
-            # Coconut lines are 1-indexed, but the LSP protocol is 0-indexed!
-            error_line = int(match.group(1)) - 1
+        error_lines = [line.strip() for line in error_output.split('\n') if 'Error' in line or 'Exception' in line]
+        if error_lines:
+            error_message = error_lines[-1]
+        else:
+            non_empty = [line.strip() for line in error_output.split('\n') if line.strip()]
+            error_message = non_empty[-1] if non_empty else "Syntax Error"
             
-            # Grab the last actual line of the error message for the popup
-            error_message = [line for line in error_output.split('\n') if line.strip()][-1]
+        diag = Diagnostic(
+            range=Range(
+                start=Position(line=error_line, character=0),
+                end=Position(line=error_line, character=50) 
+            ),
+            message=f"🥥 {error_message}",
+            severity=DiagnosticSeverity.Error
+        )
+        diagnostics.append(diag)
             
-            # 4. Draw the red squiggly line!
-            diag = Diagnostic(
-                range=Range(
-                    start=Position(line=error_line, character=0),
-                    # Highlight the first 50 characters of the broken line
-                    end=Position(line=error_line, character=50) 
-                ),
-                message=f"🥥 {error_message}",
-                severity=DiagnosticSeverity.Error
-            )
-            diagnostics.append(diag)
-            
-    # 5. Send the diagnostic to VS Code (if it's empty, it clears the old errors!)
+    # WE JUST SEND IT DIRECTLY!
     ls.text_document_publish_diagnostics(
         PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics)
     )
+
+@server.feature("textDocument/didChange")
+def did_change(ls, params):
+    global debounce_timer
+
+    text_doc_uri = params.text_document.uri
+    document = ls.workspace.get_text_document(text_doc_uri)
+    
+    if debounce_timer is not None:
+        debounce_timer.cancel()
+
+    debounce_timer = threading.Timer(
+        0.5, 
+        check_syntax, 
+        args=[ls, text_doc_uri, document.source]
+    )
+    debounce_timer.start()
 
 # <-- HOVER FEATURE -->
 @server.feature("textDocument/hover")
@@ -85,32 +95,21 @@ def hover(ls, params: HoverParams):
     document = ls.workspace.get_text_document(params.text_document.uri)
     
     try:
-        # Pass the entire document text to Jedi
         script = jedi.Script(document.source, path=document.path)
-        
-        # Jedi lines are 1-indexed, but LSP lines are 0-indexed, so we add 1
         line = params.position.line + 1
         column = params.position.character
-        
-        # Ask Jedi what is currently under the cursor
         hovered_objects = script.infer(line, column)
         
         if hovered_objects:
-            # Grab the first result's docstring
             docstring = hovered_objects[0].docstring()
             name = hovered_objects[0].name
             
             if docstring:
-                # Format it beautifully in Markdown
                 markdown_text = f"```python\n{name}\n```\n---\n{docstring}"
                 return Hover(
-                    contents=MarkupContent(
-                        kind=MarkupKind.Markdown,
-                        value=markdown_text
-                    )
+                    contents=MarkupContent(kind=MarkupKind.Markdown, value=markdown_text)
                 )
-    except Exception as e:
-        # If Jedi fails (maybe because of Coconut syntax), we just ignore it for now
+    except Exception:
         pass
         
     return None
@@ -124,13 +123,10 @@ def completions(ls, params: CompletionParams):
         script = jedi.Script(document.source, path=document.path)
         line = params.position.line + 1
         column = params.position.character
-        
-        # Ask Jedi for suggestions at this exact cursor position
         jedi_completions = script.complete(line, column)
         
         items = []
         for c in jedi_completions:
-            # Map Jedi types to VS Code icons (Functions get purple cubes, Variables get blue boxes, etc.)
             kind = CompletionItemKind.Function
             if c.type == 'class':
                 kind = CompletionItemKind.Class
@@ -149,7 +145,7 @@ def completions(ls, params: CompletionParams):
             
         return CompletionList(is_incomplete=False, items=items)
         
-    except Exception as e:
+    except Exception:
         return None
 
 if __name__ == "__main__":
