@@ -1,0 +1,54 @@
+from pygls.lsp.server import LanguageServer
+from lsprotocol.types import (
+    ShowMessageParams, 
+    MessageType,
+    Diagnostic,
+    DiagnosticSeverity,
+    Range,
+    Position,
+    PublishDiagnosticsParams  # <-- New import!
+)
+
+server = LanguageServer("coconut-lsp", "v0.1")
+
+@server.feature("textDocument/didOpen")
+def did_open(ls, params):
+    msg = ShowMessageParams(
+        message="🥥 Coconut LSP is active!",
+        type=MessageType.Info
+    )
+    ls.window_show_message(msg)
+
+@server.feature("textDocument/didChange")
+def did_change(ls, params):
+    text_doc_uri = params.text_document.uri
+    document = ls.workspace.get_text_document(text_doc_uri)
+    lines = document.lines
+    
+    diagnostics = []
+    
+    for line_num, line_text in enumerate(lines):
+        if "TODO" in line_text:
+            start_char = line_text.find("TODO")
+            end_char = start_char + 4
+            
+            diag = Diagnostic(
+                range=Range(
+                    start=Position(line=line_num, character=start_char),
+                    end=Position(line=line_num, character=end_char)
+                ),
+                message="🥥 Remember to finish this TODO!",
+                severity=DiagnosticSeverity.Warning
+            )
+            diagnostics.append(diag)
+            
+    # <-- NEW WAY TO PUBLISH DIAGNOSTICS -->
+    ls.text_document_publish_diagnostics(
+        PublishDiagnosticsParams(
+            uri=text_doc_uri,
+            diagnostics=diagnostics
+        )
+    )
+
+if __name__ == "__main__":
+    server.start_io()

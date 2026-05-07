@@ -1,0 +1,8 @@
+# Python / Server
+server/.venv/
+server/__coconut_cache__/
+__pycache__/
+
+# Node / Client
+coconut-client/node_modules/
+coconut-client/out/
