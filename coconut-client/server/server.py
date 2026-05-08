@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-# __coconut_hash__ = 0xe86ee0fb
+# __coconut_hash__ = 0x91b80664
 
 # Compiled with Coconut version 3.2.0
 
@@ -3045,218 +3045,249 @@ from lsprotocol.types import CompletionOptions  #8 (line in Coconut source)
 from lsprotocol.types import InsertTextFormat  #8 (line in Coconut source)
 from lsprotocol.types import DefinitionParams  #8 (line in Coconut source)
 from lsprotocol.types import Location  #8 (line in Coconut source)
-import jedi  #29 (line in Coconut source)
+from lsprotocol.types import DiagnosticTag  #8 (line in Coconut source)
+import jedi  #30 (line in Coconut source)
 
-server = LanguageServer("coconut-lsp", "v0.1")  #31 (line in Coconut source)
+server = LanguageServer("coconut-lsp", "v0.1")  #32 (line in Coconut source)
 
 # Global timer
-debounce_timer = None  #34 (line in Coconut source)
+debounce_timer = None  #35 (line in Coconut source)
 
 # <-- COCONUT ENCYCLOPEDIA -->
-COCONUT_DOCS = _coconut.dict((("|>", "### Pipeline Operator (`|>`)\nPasses the result of the left expression as the first argument to the right expression.\n\n```coconut\n(1, 2) |> print\n```"), ("match", "### Pattern Matching (`match`)\nCoconut's incredibly powerful pattern matching syntax. Allows you to destructure and test data shapes safely.\n\n")))  #37 (line in Coconut source)
+COCONUT_DOCS = _coconut.dict((("|>", "### Pipeline Operator (`|>`)\nPasses the result of the left expression as the first argument to the right expression.\n\n```coconut\n(1, 2) |> print\n```"), ("match", "### Pattern Matching (`match`)\nCoconut's incredibly powerful pattern matching syntax. Allows you to destructure and test data shapes safely.\n\n")))  #38 (line in Coconut source)
 
 # <-- VENV HUNTER -->
-def get_jedi_environment(workspace_root):  #43 (line in Coconut source)
-    """Hunts for a virtual environment in the workspace and forces Jedi to use it."""  #44 (line in Coconut source)
-    if not workspace_root:  #45 (line in Coconut source)
-        return None  #46 (line in Coconut source)
+def get_jedi_environment(workspace_root):  #44 (line in Coconut source)
+    """Hunts for a virtual environment in the workspace and forces Jedi to use it."""  #45 (line in Coconut source)
+    if not workspace_root:  #46 (line in Coconut source)
+        return None  #47 (line in Coconut source)
 
 # Look for the most common venv folder names
-    for venv_name in [".venv", "venv", "env"]:  #49 (line in Coconut source)
-        venv_path = os.path.join(workspace_root, venv_name)  #50 (line in Coconut source)
-        if os.path.isdir(venv_path):  #51 (line in Coconut source)
-            try:  #52 (line in Coconut source)
+    for venv_name in [".venv", "venv", "env"]:  #50 (line in Coconut source)
+        venv_path = os.path.join(workspace_root, venv_name)  #51 (line in Coconut source)
+        if os.path.isdir(venv_path):  #52 (line in Coconut source)
+            try:  #53 (line in Coconut source)
 # Force Jedi to use this specific python environment!
-                return jedi.create_environment(venv_path)  #54 (line in Coconut source)
-            except Exception:  #55 (line in Coconut source)
-                continue  #56 (line in Coconut source)
+                return jedi.create_environment(venv_path)  #55 (line in Coconut source)
+            except Exception:  #56 (line in Coconut source)
+                continue  #57 (line in Coconut source)
 
-    return None  #58 (line in Coconut source)
+    return None  #59 (line in Coconut source)
 
 
-@server.feature("textDocument/didOpen")  #60 (line in Coconut source)
-def did_open(ls, params):  #61 (line in Coconut source)
-    msg = ShowMessageParams(message="🥥 Coconut LSP is active!", type=MessageType.Info)  #62 (line in Coconut source)
-    ls.window_show_message(msg)  #63 (line in Coconut source)
+@server.feature("textDocument/didOpen")  #61 (line in Coconut source)
+def did_open(ls, params):  #62 (line in Coconut source)
+    msg = ShowMessageParams(message="Coconut LSP is active!", type=MessageType.Info)  #63 (line in Coconut source)
+    ls.window_show_message(msg)  #64 (line in Coconut source)
 
-# <-- BULLETPROOF DEBOUNCED SYNTAX CHECKER -->
+# <-- BULLETPROOF DEBOUNCED SYNTAX CHECKER & LINTER -->
 
-def check_syntax(ls, text_doc_uri, source_code):  #66 (line in Coconut source)
-    diagnostics = []  #67 (line in Coconut source)
+def check_syntax(ls, text_doc_uri, source_code):  #67 (line in Coconut source)
+    diagnostics = []  #68 (line in Coconut source)
 
-    result = subprocess.run(["coconut", "-c", source_code, "-q"], capture_output=True, text=True, stdin=subprocess.DEVNULL)  #69 (line in Coconut source)
+# --- PHASE 1: COCONUT COMPILER SYNTAX CHECK ---
+    result = subprocess.run(["coconut", "-c", source_code, "-q"], capture_output=True, text=True, stdin=subprocess.DEVNULL)  #71 (line in Coconut source)
 
-    if result.returncode != 0:  #76 (line in Coconut source)
-        error_output = result.stderr + "\n" + result.stdout  #77 (line in Coconut source)
-        regex_match = re.search(r'line\s+(\d+)', error_output, re.IGNORECASE)  #78 (line in Coconut source)
+    if result.returncode != 0:  #78 (line in Coconut source)
+        error_output = result.stderr + "\n" + result.stdout  #79 (line in Coconut source)
+        regex_match = re.search(r'line\s+(\d+)', error_output, re.IGNORECASE)  #80 (line in Coconut source)
+        error_line = (int(regex_match.group(1)) - 1) if regex_match else 0  #81 (line in Coconut source)
 
-        error_line = (int(regex_match.group(1)) - 1) if regex_match else 0  #80 (line in Coconut source)
+        error_lines = [line.strip() for line in error_output.split('\n') if 'Error' in line or 'Exception' in line]  #83 (line in Coconut source)
+        error_message = error_lines[-1] if error_lines else "Syntax Error"  #84 (line in Coconut source)
 
-        error_lines = [line.strip() for line in error_output.split('\n') if 'Error' in line or 'Exception' in line]  #82 (line in Coconut source)
-        if error_lines:  #83 (line in Coconut source)
-            error_message = error_lines[-1]  #84 (line in Coconut source)
-        else:  #85 (line in Coconut source)
-            non_empty = [line.strip() for line in error_output.split('\n') if line.strip()]  #86 (line in Coconut source)
-            error_message = non_empty[-1] if non_empty else "Syntax Error"  #87 (line in Coconut source)
+        diag = Diagnostic(range=Range(start=Position(line=error_line, character=0), end=Position(line=error_line, character=50)), message="{_coconut_format_0}".format(_coconut_format_0=(error_message)), severity=DiagnosticSeverity.Error)  #86 (line in Coconut source)
+        diagnostics.append(diag)  #94 (line in Coconut source)
 
-        diag = Diagnostic(range=Range(start=Position(line=error_line, character=0), end=Position(line=error_line, character=50)), message="🥥 {_coconut_format_0}".format(_coconut_format_0=(error_message)), severity=DiagnosticSeverity.Error)  #89 (line in Coconut source)
-        diagnostics.append(diag)  #97 (line in Coconut source)
+# --- PHASE 2: CUSTOM UNUSED IMPORT LINTER ---
+    lines = source_code.split('\n')  #97 (line in Coconut source)
+    for i, line in enumerate(lines):  #98 (line in Coconut source)
+# Changed variable name from 'match' to 'import_match'
+        import_match = re.search(r'^\s*(?:from\s+[a-zA-Z0-9_.]+\s+)?import\s+(.+)', line)  #100 (line in Coconut source)
+        if import_match:  #101 (line in Coconut source)
+            imports_str = import_match.group(1)  #102 (line in Coconut source)
+
+# Split by comma in case they did `import math, json`
+            for item in imports_str.split(','):  #105 (line in Coconut source)
+                name = item.strip()  #106 (line in Coconut source)
+
+# Handle aliasing (e.g. `import numpy as np`)
+                if ' as ' in name:  #109 (line in Coconut source)
+                    name = name.split(' as ')[-1].strip()  #110 (line in Coconut source)
+
+                if name == '*':  #112 (line in Coconut source)
+                    continue  # Ignore `import *`  #113 (line in Coconut source)
+
+# Count how many times this exact word appears in the whole file
+                occurrences = len(re.findall(r'\b{_coconut_format_0}\b'.format(_coconut_format_0=(name)), source_code))  #116 (line in Coconut source)
+
+# If it only appears once (the import statement itself), it's unused!
+                if occurrences == 1:  #119 (line in Coconut source)
+                    col_start = line.find(name)  #120 (line in Coconut source)
+                    col_end = col_start + len(name) if col_start != -1 else len(line)  #121 (line in Coconut source)
+
+                    diag = Diagnostic(range=Range(start=Position(line=i, character=max(0, col_start)), end=Position(line=i, character=col_end)), message="'{_coconut_format_0}' is imported but unused.".format(_coconut_format_0=(name)), severity=DiagnosticSeverity.Hint, tags=[DiagnosticTag.Unnecessary,])  # <--- THIS DIMS THE TEXT IN VS CODE!  # Hint prevents the red line  #123 (line in Coconut source)
+                    diagnostics.append(diag)  #132 (line in Coconut source)
 
 # WE JUST SEND IT DIRECTLY!
-    ls.text_document_publish_diagnostics(PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics))  #100 (line in Coconut source)
+    ls.text_document_publish_diagnostics(PublishDiagnosticsParams(uri=text_doc_uri, diagnostics=diagnostics))  #135 (line in Coconut source)
 
 
-@server.feature("textDocument/didChange")  #104 (line in Coconut source)
-def did_change(ls, params):  #105 (line in Coconut source)
-    global debounce_timer  #106 (line in Coconut source)
+@server.feature("textDocument/didChange")  #139 (line in Coconut source)
+def did_change(ls, params):  #140 (line in Coconut source)
+    global debounce_timer  #141 (line in Coconut source)
 
-    text_doc_uri = params.text_document.uri  #108 (line in Coconut source)
-    document = ls.workspace.get_text_document(text_doc_uri)  #109 (line in Coconut source)
+    text_doc_uri = params.text_document.uri  #143 (line in Coconut source)
+    document = ls.workspace.get_text_document(text_doc_uri)  #144 (line in Coconut source)
 
-    if debounce_timer is not None:  #111 (line in Coconut source)
-        debounce_timer.cancel()  #112 (line in Coconut source)
+    if debounce_timer is not None:  #146 (line in Coconut source)
+        debounce_timer.cancel()  #147 (line in Coconut source)
 
-    debounce_timer = threading.Timer(0.5, check_syntax, args=[ls, text_doc_uri, document.source])  #114 (line in Coconut source)
-    debounce_timer.start()  #119 (line in Coconut source)
+    debounce_timer = threading.Timer(0.5, check_syntax, args=[ls, text_doc_uri, document.source])  #149 (line in Coconut source)
+    debounce_timer.start()  #154 (line in Coconut source)
 
 
-def get_word_at_cursor(line_text, column):  #121 (line in Coconut source)
-    """Finds the word or operator exactly under the mouse cursor."""  #122 (line in Coconut source)
+def get_word_at_cursor(line_text, column):  #156 (line in Coconut source)
+    """Finds the word or operator exactly under the mouse cursor."""  #157 (line in Coconut source)
 # We look for either standard words (a-z) OR Coconut's pipe operators ( |> , |*> , etc)
-    matches = re.finditer(r'[a-zA-Z_0-9]+|\|\*?>', line_text)  #124 (line in Coconut source)
-    for m in matches:  #125 (line in Coconut source)
-        if m.start() <= column <= m.end():  #126 (line in Coconut source)
-            return m.group()  #127 (line in Coconut source)
-    return None  #128 (line in Coconut source)
+    matches = re.finditer(r'[a-zA-Z_0-9]+|\|\*?>', line_text)  #159 (line in Coconut source)
+    for m in matches:  #160 (line in Coconut source)
+        if m.start() <= column <= m.end():  #161 (line in Coconut source)
+            return m.group()  #162 (line in Coconut source)
+    return None  #163 (line in Coconut source)
 
 # <-- HOVER FEATURE (Hybrid Interceptor) -->
 
-@server.feature("textDocument/hover")  #131 (line in Coconut source)
-@_coconut_tco  #132 (line in Coconut source)
-def hover(ls, params  # type: HoverParams  #132 (line in Coconut source)
-    ):  #132 (line in Coconut source)
-    document = ls.workspace.get_text_document(params.text_document.uri)  #133 (line in Coconut source)
-    line_num = params.position.line  #134 (line in Coconut source)
-    column = params.position.character  #135 (line in Coconut source)
+@server.feature("textDocument/hover")  #166 (line in Coconut source)
+@_coconut_tco  #167 (line in Coconut source)
+def hover(ls, params  # type: HoverParams  #167 (line in Coconut source)
+    ):  #167 (line in Coconut source)
+    document = ls.workspace.get_text_document(params.text_document.uri)  #168 (line in Coconut source)
+    line_num = params.position.line  #169 (line in Coconut source)
+    column = params.position.character  #170 (line in Coconut source)
 
-    try:  #137 (line in Coconut source)
-        line_text = document.lines[line_num]  #138 (line in Coconut source)
-    except IndexError:  #139 (line in Coconut source)
-        return None  #140 (line in Coconut source)
+    try:  #172 (line in Coconut source)
+        line_text = document.lines[line_num]  #173 (line in Coconut source)
+    except IndexError:  #174 (line in Coconut source)
+        return None  #175 (line in Coconut source)
 
 # 1. THE INTERCEPTOR: Check if the mouse is touching a Coconut keyword first!
-    word = get_word_at_cursor(line_text, column)  #143 (line in Coconut source)
-    if word in COCONUT_DOCS:  #144 (line in Coconut source)
-        return _coconut_tail_call(Hover, contents=MarkupContent(kind=MarkupKind.Markdown, value=COCONUT_DOCS[word]))  #145 (line in Coconut source)
+    word = get_word_at_cursor(line_text, column)  #178 (line in Coconut source)
+    if word in COCONUT_DOCS:  #179 (line in Coconut source)
+        return _coconut_tail_call(Hover, contents=MarkupContent(kind=MarkupKind.Markdown, value=COCONUT_DOCS[word]))  #180 (line in Coconut source)
 
 # 2. THE FALLBACK: Let Jedi handle standard Python (with venv tracking!)
-    try:  #153 (line in Coconut source)
-        workspace_root = ls.workspace.root_path  #154 (line in Coconut source)
-        project = jedi.Project(workspace_root) if workspace_root else None  #155 (line in Coconut source)
+    try:  #188 (line in Coconut source)
+        workspace_root = ls.workspace.root_path  #189 (line in Coconut source)
+        project = jedi.Project(workspace_root) if workspace_root else None  #190 (line in Coconut source)
 
 # Hunt for the specific venv!
-        env = get_jedi_environment(workspace_root)  #158 (line in Coconut source)
+        env = get_jedi_environment(workspace_root)  #193 (line in Coconut source)
 
 # Pass the environment into Jedi
-        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #161 (line in Coconut source)
+        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #196 (line in Coconut source)
 
-        hovered_objects = script.infer(line_num + 1, column)  #163 (line in Coconut source)
+        hovered_objects = script.infer(line_num + 1, column)  #198 (line in Coconut source)
 
-        if hovered_objects:  #165 (line in Coconut source)
-            docstring = hovered_objects[0].docstring()  #166 (line in Coconut source)
-            name = hovered_objects[0].name  #167 (line in Coconut source)
+        if hovered_objects:  #200 (line in Coconut source)
+            docstring = hovered_objects[0].docstring()  #201 (line in Coconut source)
+            name = hovered_objects[0].name  #202 (line in Coconut source)
 
-            if docstring:  #169 (line in Coconut source)
-                markdown_text = "```python\n{_coconut_format_0}\n```\n---\n{_coconut_format_1}".format(_coconut_format_0=(name), _coconut_format_1=(docstring))  #170 (line in Coconut source)
-                return Hover(contents=MarkupContent(kind=MarkupKind.Markdown, value=markdown_text))  #171 (line in Coconut source)
-    except Exception:  #174 (line in Coconut source)
-        pass  #175 (line in Coconut source)
+            if docstring:  #204 (line in Coconut source)
+                markdown_text = "```python\n{_coconut_format_0}\n```\n---\n{_coconut_format_1}".format(_coconut_format_0=(name), _coconut_format_1=(docstring))  #205 (line in Coconut source)
+                return Hover(contents=MarkupContent(kind=MarkupKind.Markdown, value=markdown_text))  #206 (line in Coconut source)
+    except Exception:  #209 (line in Coconut source)
+        pass  #210 (line in Coconut source)
 
-    return None  #177 (line in Coconut source)
+    return None  #212 (line in Coconut source)
 
 # <-- AUTOCOMPLETION FEATURE (Hybrid Engine) -->
 
-@server.feature("textDocument/completion", CompletionOptions(trigger_characters=[".",]))  #180 (line in Coconut source)
-@_coconut_tco  #181 (line in Coconut source)
-def completions(ls, params  # type: CompletionParams  #181 (line in Coconut source)
-    ):  #181 (line in Coconut source)
-    document = ls.workspace.get_text_document(params.text_document.uri)  #182 (line in Coconut source)
+@server.feature("textDocument/completion", CompletionOptions(trigger_characters=[".",]))  #215 (line in Coconut source)
+@_coconut_tco  #216 (line in Coconut source)
+def completions(ls, params  # type: CompletionParams  #216 (line in Coconut source)
+    ):  #216 (line in Coconut source)
+    document = ls.workspace.get_text_document(params.text_document.uri)  #217 (line in Coconut source)
 
 # 1. START WITH COCONUT SPECIFIC ITEMS
-    items = []  #185 (line in Coconut source)
+    items = []  #220 (line in Coconut source)
 
-    for op in ["|>", "|*>", "|**>", "<|", "<*|", "<**|"]:  #187 (line in Coconut source)
-        items.append(CompletionItem(label=op, kind=CompletionItemKind.Operator, detail="🥥 Coconut Pipeline"))  #188 (line in Coconut source)
+    for op in ["|>", "|*>", "|**>", "<|", "<*|", "<**|"]:  #222 (line in Coconut source)
+        items.append(CompletionItem(label=op, kind=CompletionItemKind.Operator, detail="Coconut Pipeline"))  #223 (line in Coconut source)
 
-    items.append(CompletionItem(label="match", kind=CompletionItemKind.Snippet, detail="🥥 Coconut Match Block", documentation="Generates a pattern-matching block.", insert_text="match ${1:pattern} in ${2:data}:\n    ${3:pass}\ncase ${4:pattern}:\n    ${5:pass}\nelse:\n    ${6:pass}", insert_text_format=InsertTextFormat.Snippet))  #194 (line in Coconut source)
+    items.append(CompletionItem(label="match", kind=CompletionItemKind.Snippet, detail="Coconut Match Block", documentation="Generates a pattern-matching block.", insert_text="match ${1:pattern} in ${2:data}:\n    ${3:pass}\ncase ${4:pattern}:\n    ${5:pass}\nelse:\n    ${6:pass}", insert_text_format=InsertTextFormat.Snippet))  #229 (line in Coconut source)
 
 # 2. ADD STANDARD PYTHON ITEMS VIA JEDI (with venv tracking!)
-    try:  #204 (line in Coconut source)
-        workspace_root = ls.workspace.root_path  #205 (line in Coconut source)
-        project = jedi.Project(workspace_root) if workspace_root else None  #206 (line in Coconut source)
+    try:  #239 (line in Coconut source)
+        workspace_root = ls.workspace.root_path  #240 (line in Coconut source)
+        project = jedi.Project(workspace_root) if workspace_root else None  #241 (line in Coconut source)
 
 # Hunt for the specific venv!
-        env = get_jedi_environment(workspace_root)  #209 (line in Coconut source)
+        env = get_jedi_environment(workspace_root)  #244 (line in Coconut source)
 
 # Pass the environment into Jedi
-        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #212 (line in Coconut source)
+        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #247 (line in Coconut source)
 
-        line = params.position.line + 1  #214 (line in Coconut source)
-        column = params.position.character  #215 (line in Coconut source)
-        jedi_completions = script.complete(line, column)  #216 (line in Coconut source)
+        line = params.position.line + 1  #249 (line in Coconut source)
+        column = params.position.character  #250 (line in Coconut source)
+        jedi_completions = script.complete(line, column)  #251 (line in Coconut source)
 
-        for c in jedi_completions:  #218 (line in Coconut source)
-            kind = CompletionItemKind.Function  #219 (line in Coconut source)
-            if c.type == 'class':  #220 (line in Coconut source)
-                kind = CompletionItemKind.Class  #221 (line in Coconut source)
-            elif c.type == 'module':  #222 (line in Coconut source)
-                kind = CompletionItemKind.Module  #223 (line in Coconut source)
-            elif c.type == 'keyword':  #224 (line in Coconut source)
-                kind = CompletionItemKind.Keyword  #225 (line in Coconut source)
-            elif c.type == 'instance' or c.type == 'statement':  #226 (line in Coconut source)
-                kind = CompletionItemKind.Variable  #227 (line in Coconut source)
+        for c in jedi_completions:  #253 (line in Coconut source)
+            kind = CompletionItemKind.Function  #254 (line in Coconut source)
+            if c.type == 'class':  #255 (line in Coconut source)
+                kind = CompletionItemKind.Class  #256 (line in Coconut source)
+            elif c.type == 'module':  #257 (line in Coconut source)
+                kind = CompletionItemKind.Module  #258 (line in Coconut source)
+            elif c.type == 'keyword':  #259 (line in Coconut source)
+                kind = CompletionItemKind.Keyword  #260 (line in Coconut source)
+            elif c.type == 'instance' or c.type == 'statement':  #261 (line in Coconut source)
+                kind = CompletionItemKind.Variable  #262 (line in Coconut source)
 
-            items.append(CompletionItem(label=c.name, kind=kind, detail=c.description))  #229 (line in Coconut source)
+            items.append(CompletionItem(label=c.name, kind=kind, detail=c.description))  #264 (line in Coconut source)
 
-    except Exception:  #235 (line in Coconut source)
-        pass  #236 (line in Coconut source)
+    except Exception:  #270 (line in Coconut source)
+        pass  #271 (line in Coconut source)
 
-    return _coconut_tail_call(CompletionList, is_incomplete=False, items=items)  #238 (line in Coconut source)
+    return _coconut_tail_call(CompletionList, is_incomplete=False, items=items)  #273 (line in Coconut source)
 
 # <-- GO-TO DEFINITION FEATURE -->
 
-@server.feature("textDocument/definition")  #241 (line in Coconut source)
-def goto_definition(ls, params  # type: DefinitionParams  #242 (line in Coconut source)
-    ):  #242 (line in Coconut source)
-    document = ls.workspace.get_text_document(params.text_document.uri)  #243 (line in Coconut source)
+@server.feature("textDocument/definition")  #276 (line in Coconut source)
+def goto_definition(ls, params  # type: DefinitionParams  #277 (line in Coconut source)
+    ):  #277 (line in Coconut source)
+    document = ls.workspace.get_text_document(params.text_document.uri)  #278 (line in Coconut source)
 
-    try:  #245 (line in Coconut source)
-        workspace_root = ls.workspace.root_path  #246 (line in Coconut source)
-        project = jedi.Project(workspace_root) if workspace_root else None  #247 (line in Coconut source)
+    try:  #280 (line in Coconut source)
+        workspace_root = ls.workspace.root_path  #281 (line in Coconut source)
+        project = jedi.Project(workspace_root) if workspace_root else None  #282 (line in Coconut source)
 
 # Hunt for the specific venv!
-        env = get_jedi_environment(workspace_root)  #250 (line in Coconut source)
+        env = get_jedi_environment(workspace_root)  #285 (line in Coconut source)
 
 # Pass the environment into Jedi
-        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #253 (line in Coconut source)
+        script = jedi.Script(document.source, path=document.path, project=project, environment=env)  #288 (line in Coconut source)
 
-        line = params.position.line + 1  #255 (line in Coconut source)
-        column = params.position.character  #256 (line in Coconut source)
+        line = params.position.line + 1  #290 (line in Coconut source)
+        column = params.position.character  #291 (line in Coconut source)
 
-        definitions = script.goto(line, column)  #258 (line in Coconut source)
+        definitions = script.goto(line, column)  #293 (line in Coconut source)
 
-        locations = []  #260 (line in Coconut source)
-        for d in definitions:  #261 (line in Coconut source)
-            if d.module_path:  #262 (line in Coconut source)
-                uri = pathlib.Path(d.module_path).as_uri()  #263 (line in Coconut source)
-                loc = Location(uri=uri, range=Range(start=Position(line=d.line - 1, character=d.column), end=Position(line=d.line - 1, character=d.column + len(d.name))))  #264 (line in Coconut source)
-                locations.append(loc)  #271 (line in Coconut source)
+        locations = []  #295 (line in Coconut source)
+        for d in definitions:  #296 (line in Coconut source)
+            if d.module_path:  #297 (line in Coconut source)
+                uri = pathlib.Path(d.module_path).as_uri()  #298 (line in Coconut source)
+                loc = Location(uri=uri, range=Range(start=Position(line=d.line - 1, character=d.column), end=Position(line=d.line - 1, character=d.column + len(d.name))))  #299 (line in Coconut source)
+                locations.append(loc)  #306 (line in Coconut source)
 
-        return locations  #273 (line in Coconut source)
+        return locations  #308 (line in Coconut source)
 
-    except Exception:  #275 (line in Coconut source)
-        return None  #276 (line in Coconut source)
+    except Exception:  #310 (line in Coconut source)
+        return None  #311 (line in Coconut source)
 
 
-if __name__ == "__main__":  #278 (line in Coconut source)
-    server.start_io()  #279 (line in Coconut source)
+if __name__ == "__main__":  #313 (line in Coconut source)
+    try:  #314 (line in Coconut source)
+        server.start_io()  #315 (line in Coconut source)
+    except KeyboardInterrupt:  #316 (line in Coconut source)
+# Catch the Ctrl+C so it exits cleanly in the Linux terminal!
+        pass  #318 (line in Coconut source)

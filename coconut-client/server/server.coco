@@ -24,7 +24,8 @@ from lsprotocol.types import (
     CompletionOptions,
     InsertTextFormat,
     DefinitionParams,
-    Location
+    Location,
+    DiagnosticTag
 )
 import jedi            
 
@@ -59,13 +60,14 @@ def get_jedi_environment(workspace_root):
 
 @server.feature("textDocument/didOpen")
 def did_open(ls, params):
-    msg = ShowMessageParams(message="🥥 Coconut LSP is active!", type=MessageType.Info)
+    msg = ShowMessageParams(message="Coconut LSP is active!", type=MessageType.Info)
     ls.window_show_message(msg)
 
-# <-- BULLETPROOF DEBOUNCED SYNTAX CHECKER -->
+# <-- BULLETPROOF DEBOUNCED SYNTAX CHECKER & LINTER -->
 def check_syntax(ls, text_doc_uri, source_code):
     diagnostics = []
     
+    # --- PHASE 1: COCONUT COMPILER SYNTAX CHECK ---
     result = subprocess.run(
         ["coconut", "-c", source_code, "-q"], 
         capture_output=True, 
@@ -76,25 +78,58 @@ def check_syntax(ls, text_doc_uri, source_code):
     if result.returncode != 0:
         error_output = result.stderr + "\n" + result.stdout
         regex_match = re.search(r'line\s+(\d+)', error_output, re.IGNORECASE)
-        
         error_line = (int(regex_match.group(1)) - 1) if regex_match else 0
         
         error_lines = [line.strip() for line in error_output.split('\n') if 'Error' in line or 'Exception' in line]
-        if error_lines:
-            error_message = error_lines[-1]
-        else:
-            non_empty = [line.strip() for line in error_output.split('\n') if line.strip()]
-            error_message = non_empty[-1] if non_empty else "Syntax Error"
+        error_message = error_lines[-1] if error_lines else "Syntax Error"
             
         diag = Diagnostic(
             range=Range(
                 start=Position(line=error_line, character=0),
                 end=Position(line=error_line, character=50) 
             ),
-            message=f"🥥 {error_message}",
+            message=f"{error_message}",
             severity=DiagnosticSeverity.Error
         )
         diagnostics.append(diag)
+
+    # --- PHASE 2: CUSTOM UNUSED IMPORT LINTER ---
+    lines = source_code.split('\n')
+    for i, line in enumerate(lines):
+        # Changed variable name from 'match' to 'import_match'
+        import_match = re.search(r'^\s*(?:from\s+[a-zA-Z0-9_.]+\s+)?import\s+(.+)', line)
+        if import_match:
+            imports_str = import_match.group(1)
+            
+            # Split by comma in case they did `import math, json`
+            for item in imports_str.split(','):
+                name = item.strip()
+                
+                # Handle aliasing (e.g. `import numpy as np`)
+                if ' as ' in name:
+                    name = name.split(' as ')[-1].strip()
+                
+                if name == '*': 
+                    continue # Ignore `import *`
+                    
+                # Count how many times this exact word appears in the whole file
+                occurrences = len(re.findall(rf'\b{name}\b', source_code))
+                
+                # If it only appears once (the import statement itself), it's unused!
+                if occurrences == 1:
+                    col_start = line.find(name)
+                    col_end = col_start + len(name) if col_start != -1 else len(line)
+                    
+                    diag = Diagnostic(
+                        range=Range(
+                            start=Position(line=i, character=max(0, col_start)),
+                            end=Position(line=i, character=col_end)
+                        ),
+                        message=f"'{name}' is imported but unused.",
+                        severity=DiagnosticSeverity.Hint,  # Hint prevents the red line
+                        tags=[DiagnosticTag.Unnecessary]   # <--- THIS DIMS THE TEXT IN VS CODE!
+                    )
+                    diagnostics.append(diag)
             
     # WE JUST SEND IT DIRECTLY!
     ls.text_document_publish_diagnostics(
@@ -188,13 +223,13 @@ def completions(ls, params: CompletionParams):
         items.append(CompletionItem(
             label=op,
             kind=CompletionItemKind.Operator,
-            detail="🥥 Coconut Pipeline"
+            detail="Coconut Pipeline"
         ))
         
     items.append(CompletionItem(
         label="match",
         kind=CompletionItemKind.Snippet,
-        detail="🥥 Coconut Match Block",
+        detail="Coconut Match Block",
         documentation="Generates a pattern-matching block.",
         insert_text="match ${1:pattern} in ${2:data}:\n    ${3:pass}\ncase ${4:pattern}:\n    ${5:pass}\nelse:\n    ${6:pass}",
         insert_text_format=InsertTextFormat.Snippet
@@ -276,4 +311,8 @@ def goto_definition(ls, params: DefinitionParams):
         return None
 
 if __name__ == "__main__":
-    server.start_io()
+    try:
+        server.start_io()
+    except KeyboardInterrupt:
+        # Catch the Ctrl+C so it exits cleanly in the Linux terminal!
+        pass

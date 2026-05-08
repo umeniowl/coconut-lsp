@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Coconut",
+  "scopeName": "source.coconut",
+  "patterns": [
+    {
+      "match": "\\b(match|case|data|addpattern|where|then)\\b",
+      "name": "keyword.control.coconut"
+    },
+    {
+      "match": "(\\|>|\\|\\*>|\\|\\*\\*>|\\<\\||\\<\\*\\||\\<\\*\\*\\|)",
+      "name": "keyword.operator.pipeline.coconut"
+    },
+    {
+      "match": "(\\bmap\\$|\\breduce\\$|\\bfilter\\$)",
+      "name": "entity.name.function.coconut"
+    },
+    {
+      "match": "(\\u2192|\\u21D2|->|=>)",
+      "name": "keyword.operator.arrow.coconut"
+    },
+    {
+      "include": "source.python"
+    }
+  ]
+}

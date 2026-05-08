@@ -3,30 +3,35 @@
   "displayName": "coconut-client",
   "description": "Coconut Language Server Client",
   "version": "0.0.1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/umeniowl/coconut-lsp"
+  },
   "engines": {
-    "vscode": "^1.118.0"
+    "vscode": "1.115.0"
   },
   "categories": [
     "Other"
   ],
-  "activationEvents": [
-    "onLanguage:plaintext"
-  ],
+  "activationEvents": ["onLanguage:coconut"],
   "main": "./out/extension.js",
   "contributes": {
-    "languages": [
-      {
-        "id": "coconut",
-        "aliases": [
-          "Coconut",
-          "coconut"
-        ],
-        "extensions": [
-          ".coco"
-        ]
-      }
-    ]
-  },
+      "languages": [
+        {
+          "id": "coconut",
+          "aliases": ["Coconut", "coconut"],
+          "extensions": [".coco"],
+          "configuration": "./language-configuration.json"
+        }
+      ],
+      "grammars": [
+        {
+          "language": "coconut",
+          "scopeName": "source.coconut",
+          "path": "./syntaxes/coconut.tmLanguage.json"
+        }
+      ]
+    },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
@@ -38,7 +43,7 @@
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
-    "@types/vscode": "^1.118.0",
+    "@types/vscode": "^1.115.0",
     "@vscode/test-cli": "^0.0.12",
     "@vscode/test-electron": "^2.5.2",
     "eslint": "^9.39.3",
@@ -47,5 +52,6 @@
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
-  }
+  },
+  "publisher": "umeniowl"
 }

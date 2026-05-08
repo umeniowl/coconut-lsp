@@ -1,4 +1,7 @@
 import * as path from 'path';
+import * as os from 'os';
+import * as fs from 'fs';
+import { execSync } from 'child_process';
 import { ExtensionContext } from 'vscode';
 import {
     LanguageClient,
@@ -8,26 +11,46 @@ import {
 
 let client: LanguageClient;
 
-export function activate(context: ExtensionContext) {
-    // 1. Find the Python executable inside the virtual environment we made earlier
-    // __dirname is usually the 'out' folder, so we go up twice to reach the root coconut-lsp folder
-    const pythonPath = path.join(__dirname, '..', '..', 'server', '.venv', 'Scripts', 'python.exe');
+export function activate(context: ExtensionContext) { // 'context' is defined here!
+    const isWindows = os.platform() === 'win32';
     
-    // 2. Find your compiled server.py file
-    const serverScript = path.join(__dirname, '..', '..', 'server', 'server.py');
+    // We use context.asAbsolutePath to find where the extension is installed
+    const serverDir = context.asAbsolutePath('server');
+    const venvDir = path.join(serverDir, '.venv');
+    
+    const pythonExecutable = isWindows 
+        ? path.join(venvDir, 'Scripts', 'python.exe')
+        : path.join(venvDir, 'bin', 'python');
 
-    // 3. Tell VS Code how to start the server (run python.exe and pass server.py)
-    const serverOptions: ServerOptions = {
-        command: pythonPath,
-        args: [serverScript]
+    // --- AUTO-PROVISIONING LOGIC ---
+    if (!fs.existsSync(pythonExecutable)) {
+        console.log("Coconut LSP: First run detected. Setting up virtual environment...");
+        try {
+            // Use the system python to create the venv
+            const bootPython = isWindows ? 'python' : 'python3';
+            execSync(`${bootPython} -m venv ${venvDir}`);
+            
+            // Use the venv's pip to install the requirements
+            const pipPath = isWindows ? path.join(venvDir, 'Scripts', 'pip') : path.join(venvDir, 'bin', 'pip');
+            execSync(`${pipPath} install pygls jedi coconut`);
+            
+            console.log("Coconut LSP: Setup complete.");
+        } catch (error) {
+            console.error("Coconut LSP: Failed to setup venv", error);
+        }
+    }
+
+    const serverScript = context.asAbsolutePath(path.join('server', 'server.py'));
+
+    let serverOptions: ServerOptions = {
+        run: { command: pythonExecutable, args: [serverScript] },
+        debug: { command: pythonExecutable, args: [serverScript] }
     };
 
-    // 4. Tell the client to activate on Coconut files!
     const clientOptions: LanguageClientOptions = {
         documentSelector: [{ scheme: 'file', language: 'coconut' }],
     };
 
-    // 5. Create and start the client
     client = new LanguageClient(
         'coconutLsp',
         'Coconut Language Server',
@@ -39,8 +62,6 @@ export function activate(context: ExtensionContext) {
 }
 
 export function deactivate(): Thenable<void> | undefined {
-    if (!client) {
-        return undefined;
-    }
+    if (!client) { return undefined; }
     return client.stop();
 }
